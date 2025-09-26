@@ -1,0 +1,378 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Adverts Map and Table</title>
+  <link rel="preconnect" href="https://unpkg.com">
+  <link rel="preconnect" href="https://cdnjs.cloudflare.com">
+  <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" integrity="sha256-p4NxAoJBhIIN+hmNHrzRCf9tD/miZyoHS5obTRR9BMY=" crossorigin="">
+  <link rel="stylesheet" href="https://unpkg.com/gridjs/dist/theme/mermaid.min.css">
+  <style>
+    :root{
+      --bg:#0b0d10;
+      --panel:#111418;
+      --text:#e6e8eb;
+      --muted:#9aa4af;
+      --accent:#2ea043;
+      --danger:#dc2626;
+      --link:#58a6ff;
+      --border:#27313a;
+      --focus:#f59e0b;
+    }
+    html,body{
+      height:100%;
+      margin:0;
+      background:var(--bg);
+      color:var(--text);
+      font-family: system-ui, -apple-system, Segoe UI, Roboto, Ubuntu, Cantarell, Noto Sans, Helvetica, Arial, "Apple Color Emoji", "Segoe UI Emoji";
+    }
+    a{ color: var(--link); }
+    a:focus-visible, button:focus-visible, [tabindex]:focus-visible{
+      outline: 3px solid var(--focus);
+      outline-offset: 2px;
+      border-radius: 4px;
+    }
+    header{
+      padding: .8rem 1rem;
+      background: var(--panel);
+      border-bottom:1px solid var(--border);
+      position: sticky;
+      top:0;
+      z-index: 5;
+    }
+    header h1{
+      font-size: 1.05rem;
+      margin: 0;
+      font-weight: 600;
+    }
+    .banner{
+      display:none;
+      margin:.6rem 1rem 0;
+      padding:.6rem .8rem;
+      border:1px solid var(--danger);
+      background: #3b0d0d;
+      color:#ffdcdc;
+      border-radius:6px;
+    }
+    .banner.show{ display:block; }
+    .layout{
+      display:block;
+    }
+    #map{
+      height:45vh; /* mobile-first */
+      width:100%;
+      background:#0e1116;
+      border-bottom:1px solid var(--border);
+    }
+    .panes{
+      display:block;
+    }
+    .table-pane{
+      padding: .6rem;
+      min-height: 40vh;
+    }
+    .notice{
+      display:none;
+      margin:0 0 .6rem 0;
+      padding:.5rem .6rem;
+      background:#0f172a;
+      border:1px solid var(--border);
+      color:var(--muted);
+      border-radius:6px;
+    }
+    .notice.show{ display:block; }
+    /* Leaflet tweaks for dark bg */
+    .leaflet-container{
+      background:#0e1116;
+      font: inherit;
+    }
+    .leaflet-control-attribution{
+      background: rgba(17,20,24,.8);
+      color: var(--muted);
+    }
+    /* Desktop / wide screens */
+    @media (min-width: 900px){
+      .layout{
+        display:grid;
+        grid-template-columns: minmax(380px, 1fr) 1.2fr;
+        gap:0;
+        height: calc(100vh - 64px); /* minus header */
+      }
+      #map{
+        height: 100%;
+        border-bottom:0;
+        border-right:1px solid var(--border);
+      }
+      .panes{
+        display:flex;
+        flex-direction:column;
+        min-height:0;
+      }
+      .table-pane{
+        overflow:auto;
+        height:100%;
+      }
+    }
+    /* Grid.js theme adjustments for dark mode */
+    .gridjs-container{
+      color: var(--text);
+    }
+    .gridjs-table{
+      border:1px solid var(--border);
+      border-radius:6px;
+      background: var(--panel);
+    }
+    .gridjs-tr:nth-child(even) .gridjs-td{
+      background: #0f1318;
+    }
+    .gridjs-th, .gridjs-td{
+      border-color: var(--border);
+      color: var(--text);
+    }
+    .gridjs-input{
+      background:#0b0f14;
+      border:1px solid var(--border);
+      color:var(--text);
+    }
+    .coords-links{
+      display:flex;
+      gap:.5rem;
+      flex-wrap: wrap;
+    }
+  </style>
+</head>
+<body>
+  <header>
+    <h1>Community adverts – map and table from Google Sheets</h1>
+  </header>
+  <div id="error" class="banner" role="alert" aria-live="polite"></div>
+  <main class="layout" aria-busy="false">
+    <div id="map" aria-label="Map of adverts"></div>
+    <section class="panes" aria-label="Data table">
+      <div class="table-pane">
+        <div id="noMarkers" class="notice" role="status">No valid coordinates were found. Showing the table only.</div>
+        <div id="table"></div>
+      </div>
+    </section>
+  </main>
+  <!-- Third-party scripts -->
+  <script defer src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" integrity="sha256-20nQCchB9co0qIjJZRGuk2/Z9VM+kNiyxNV1lvTlZBo=" crossorigin=""></script>
+  <script defer src="https://unpkg.com/gridjs/dist/gridjs.umd.js"></script>
+  <script>
+  (() => {
+    const SPREADSHEET_ID = "1o79AQyfXSPxy8i_D1Uk-YKWdFTyuFGkQCV4MyxAOWE0";
+    const SHEET_NAME = "Sheet1";
+    const fallbackCenter = [55.1694, 23.8813]; // Lithuania
+
+    const $error = document.getElementById('error');
+    const $notice = document.getElementById('noMarkers');
+    const $tableRoot = document.getElementById('table');
+
+    function showError(msg){
+      $error.textContent = "Data load error: " + msg;
+      $error.classList.add('show');
+    }
+
+    function escapeHtml(str){
+      return String(str)
+        .replace(/&/g, '&')
+        .replace(/</g, '<')
+        .replace(/>/g, '>')
+        .replace(/"/g, '"')
+        .replace(/'/g, '\'');
+    }
+
+    function looksLikeUrl(value){
+      return typeof value === 'string' && /^(https?:\/\/|www\.)/i.test(value.trim());
+    }
+
+    function normalizeUrl(value){
+      if (!value || typeof value !== 'string') return '';
+      const v = value.trim();
+      if (/^https?:\/\//i.test(v)) return v;
+      if (/^www\./i.test(v)) return 'https://' + v;
+      return v;
+    }
+
+    function parseCoords(raw){
+      if (!raw || typeof raw !== 'string') return null;
+      const s = raw.trim().replace(/[()\[\]]/g,'');
+      const parts = s.split(',').map(p => p.trim()).filter(Boolean);
+      if (parts.length !== 2) return null;
+      const lat = parseFloat(parts[0]);
+      const lon = parseFloat(parts[1]);
+      if (!Number.isFinite(lat) || !Number.isFinite(lon)) return null;
+      if (lat < -90 || lat > 90 || lon < -180 || lon > 180) return null;
+      return { lat, lon };
+    }
+
+    function bestTitle(row){
+      const keys = Object.keys(row);
+      const candidates = ['title','name','ad','advert','heading'];
+      for (const k of candidates){
+        if (keys.includes(k) && row[k]) return String(row[k]);
+      }
+      if (row.adder) return String(row.adder);
+      if (row.notes) return String(row.notes);
+      if (row.links) return String(row.links);
+      return 'Advert';
+    }
+
+    function buildCoordsLinks(lat, lon){
+      const geo = `geo:${lat},${lon}`;
+      const gmaps = `https://www.google.com/maps/search/?api=1&query=${lat},${lon}`;
+      return { geo, gmaps };
+    }
+
+    function initMapAndTable(data){
+      // Leaflet map
+      const map = L.map('map');
+      L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
+        maxZoom: 19,
+        attribution: '&copy; <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a> contributors'
+      }).addTo(map);
+
+      const markers = [];
+      const latlngs = [];
+
+      for (const row of data){
+        const c = parseCoords(row.coords);
+        if (!c) continue;
+        const { lat, lon } = c;
+        const title = bestTitle(row);
+        const url = looksLikeUrl(row.links) ? normalizeUrl(row.links) : '';
+        const { geo, gmaps } = buildCoordsLinks(lat, lon);
+
+        const popupParts = [];
+        popupParts.push(`<strong>${escapeHtml(title)}</strong>`);
+        if (url){
+          popupParts.push(`<div><a href="${escapeHtml(url)}" target="_blank" rel="noopener">Open advert</a></div>`);
+        }
+        popupParts.push(`<div class="coords-links"><a href="${geo}">geo link</a><a href="${gmaps}" target="_blank" rel="noopener">Google Maps</a></div>`);
+
+        const m = L.marker([lat, lon]).bindPopup(popupParts.join(''));
+        m.addTo(map);
+        markers.push(m);
+        latlngs.push([lat, lon]);
+      }
+
+      if (latlngs.length){
+        map.fitBounds(latlngs, { padding: [20, 20] });
+      } else {
+        map.setView(fallbackCenter, 7);
+        document.getElementById('noMarkers').classList.add('show');
+      }
+
+      // Table via Grid.js
+      const allKeys = Object.keys(data[0] || {});
+
+      const columns = allKeys.map(k => {
+        if (k === 'links'){
+          return {
+            id: k,
+            name: 'links',
+            formatter: (cell) => {
+              if (looksLikeUrl(cell)){
+                const href = normalizeUrl(cell);
+                return gridjs.html(`<a href="${escapeHtml(href)}" target="_blank" rel="noopener">link</a>`);
+              }
+              return gridjs.html(`<span style="color: var(--muted)">${escapeHtml(cell || '')}</span>`);
+            }
+          };
+        }
+        if (k === 'coords'){
+          return {
+            id: k,
+            name: 'coords',
+            formatter: (cell) => {
+              const c = parseCoords(cell);
+              if (!c) return gridjs.html('<span style="color: var(--muted)">—</span>');
+              const { lat, lon } = c;
+              const { geo, gmaps } = buildCoordsLinks(lat, lon);
+              return gridjs.html(`<span class="coords-links"><a href="${geo}">geo</a><a href="${gmaps}" target="_blank" rel="noopener">maps</a></span>`);
+            }
+          };
+        }
+        return { id: k, name: k };
+      });
+
+      const rows = data.map(obj => allKeys.map(k => obj[k] ?? ''));
+
+      new gridjs.Grid({
+        columns,
+        data: rows,
+        search: true,
+        sort: true,
+        pagination: {
+          enabled: true,
+          limit: 12,
+        },
+        style: {
+          table: { 'font-size': '14px' }
+        }
+      }).render($tableRoot);
+    }
+
+    // Parse Google Visualization (gviz) JSONP response into rows of objects
+    function parseGvizResponse(response){
+      const table = response && response.table;
+      const cols = table && Array.isArray(table.cols) ? table.cols : null;
+      const rows = table && Array.isArray(table.rows) ? table.rows : null;
+      if (!cols || !rows) {
+        throw new Error('Invalid gviz response: missing table/cols/rows');
+      }
+
+      // Build headers from label or id (fallback), normalize to lowercase to match existing logic
+      const headers = cols.map((c, idx) => {
+        const base = (c && (c.label || c.id)) != null ? String(c.label || c.id) : '';
+        const h = base.trim();
+        return (h ? h : 'col' + idx).toLowerCase();
+      });
+
+      // Build array of objects; null for empty cells
+      return rows.map(r => {
+        const obj = {};
+        const cells = (r && Array.isArray(r.c)) ? r.c : [];
+        headers.forEach((name, i) => {
+          const cell = cells[i] || null;
+          const v = cell && (cell.f != null ? cell.f : cell.v);
+          obj[name] = (v == null ? null : v);
+        });
+        return obj;
+      });
+    }
+
+    // Expose global routing for the gviz JSONP loader and a public callback
+    window.handleData = function(input){
+      try{
+        const data = parseGvizResponse(input);
+        console.log('Parsed rows:', data);
+        if (!Array.isArray(data) || data.length === 0){
+          $notice.classList.add('show');
+        }
+        initMapAndTable(Array.isArray(data) ? data : []);
+      }catch(err){
+        console.warn('Failed to parse gviz response', err);
+        showError(err.message || String(err));
+      } finally {
+        document.querySelector('main').setAttribute('aria-busy', 'false');
+      }
+    };
+
+    // Mock the Google Visualization callback target to route into our handler
+    window.google = window.google || {};
+    window.google.visualization = window.google.visualization || {};
+    window.google.visualization.Query = window.google.visualization.Query || {};
+    window.google.visualization.Query.setResponse = function(input){
+      try {
+        console.log("google.visualization.Query.setResponse invoked");
+      } catch (e) {}
+      window.handleData(input);
+    };
+  })();
+  </script>
+  <!-- JSONP data source to avoid CORS. No callback= param is used; the endpoint invokes google.visualization.Query.setResponse, which we mock above to route into handleData. Defer ensures Leaflet/Grid.js are loaded first. -->
+  <script defer src="https://docs.google.com/spreadsheets/d/1o79AQyfXSPxy8i_D1Uk-YKWdFTyuFGkQCV4MyxAOWE0/gviz/tq?tqx=out:json&sheet=Sheet1"></script>
+</body>
+</html>

@@ -1,0 +1,45 @@
+<!-- Illustrates how to read data from a Google Sheet using JSONP, including how (and why) to mock the Google Visualization library. -->
+
+<!DOCTYPE html>
+<html>
+
+<head>
+    <title>Google Sheets JSONP Parse</title>
+</head>
+
+<body>
+    <h1>Sheet Data</h1>
+    <pre id="output"></pre>
+
+    <script>
+        function handleData(response) {
+            const cols = response.table.cols.map(c => c.label || c.id);
+            const rows = response.table.rows.map(r =>
+                Object.fromEntries(r.c.map((cell, i) => [cols[i], cell ? cell.v : null]))
+            );
+            console.log(rows);
+        }
+        // Mocks the Google library part that gets implicitly called by the `gviz/tq?tqx=out:json` script tag.
+        // This is needed to redirect the loaded data to the callback handler.
+        // To be perfectly clear, this project does not use the Google Visualization library,
+        // it's just that the endpoint called by script below expects us to.
+        const google = {
+            visualization: {
+                Query: {
+                    setResponse: function (input) {
+                        console.log("The function 'setResponse' was called with the input:", input);
+                        handleData(input);
+                    }
+                }
+            }
+        };
+    </script>
+
+    <!-- This is the actual data source.
+     This is needed because otherwise CORS would block the request (if fetch or XHR were used).
+     Note there isn't a working query parameter that could specify the use of another callback routine, hence the mock above. -->
+    <script
+        src="https://docs.google.com/spreadsheets/d/1o79AQyfXSPxy8i_D1Uk-YKWdFTyuFGkQCV4MyxAOWE0/gviz/tq?tqx=out:json&sheet=Sheet1"></script>
+</body>
+
+</html>
