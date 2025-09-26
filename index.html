@@ -9,34 +9,15 @@
   <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" integrity="sha256-p4NxAoJBhIIN+hmNHrzRCf9tD/miZyoHS5obTRR9BMY=" crossorigin="">
   <link rel="stylesheet" href="https://unpkg.com/gridjs/dist/theme/mermaid.min.css">
   <style>
-    :root{
-      --bg:#0b0d10;
-      --panel:#111418;
-      --text:#e6e8eb;
-      --muted:#9aa4af;
-      --accent:#2ea043;
-      --danger:#dc2626;
-      --link:#58a6ff;
-      --border:#27313a;
-      --focus:#f59e0b;
-    }
     html,body{
       height:100%;
       margin:0;
-      background:var(--bg);
-      color:var(--text);
       font-family: system-ui, -apple-system, Segoe UI, Roboto, Ubuntu, Cantarell, Noto Sans, Helvetica, Arial, "Apple Color Emoji", "Segoe UI Emoji";
-    }
-    a{ color: var(--link); }
-    a:focus-visible, button:focus-visible, [tabindex]:focus-visible{
-      outline: 3px solid var(--focus);
-      outline-offset: 2px;
-      border-radius: 4px;
     }
     header{
       padding: .8rem 1rem;
-      background: var(--panel);
-      border-bottom:1px solid var(--border);
+      background: #fff;
+      border-bottom:1px solid #e5e7eb;
       position: sticky;
       top:0;
       z-index: 5;
@@ -50,7 +31,7 @@
       display:none;
       margin:.6rem 1rem 0;
       padding:.6rem .8rem;
-      border:1px solid var(--danger);
+      border:1px solid #dc2626;
       background: #3b0d0d;
       color:#ffdcdc;
       border-radius:6px;
@@ -60,49 +41,37 @@
       display:block;
     }
     #map{
-      height:45vh; /* mobile-first */
+      height:90vh; /* mobile-first: map ~90% viewport */
       width:100%;
-      background:#0e1116;
-      border-bottom:1px solid var(--border);
     }
     .panes{
       display:block;
     }
     .table-pane{
       padding: .6rem;
-      min-height: 40vh;
+      min-height: 10vh;
+      overflow:auto;
     }
     .notice{
       display:none;
       margin:0 0 .6rem 0;
       padding:.5rem .6rem;
-      background:#0f172a;
-      border:1px solid var(--border);
-      color:var(--muted);
+      border:1px solid #e5e7eb;
       border-radius:6px;
     }
     .notice.show{ display:block; }
-    /* Leaflet tweaks for dark bg */
-    .leaflet-container{
-      background:#0e1116;
-      font: inherit;
-    }
-    .leaflet-control-attribution{
-      background: rgba(17,20,24,.8);
-      color: var(--muted);
-    }
     /* Desktop / wide screens */
     @media (min-width: 900px){
       .layout{
         display:grid;
         grid-template-columns: minmax(380px, 1fr) 1.2fr;
         gap:0;
-        height: calc(100vh - 64px); /* minus header */
+        height: 100vh;
       }
       #map{
         height: 100%;
         border-bottom:0;
-        border-right:1px solid var(--border);
+        border-right:1px solid #e5e7eb;
       }
       .panes{
         display:flex;
@@ -114,27 +83,6 @@
         height:100%;
       }
     }
-    /* Grid.js theme adjustments for dark mode */
-    .gridjs-container{
-      color: var(--text);
-    }
-    .gridjs-table{
-      border:1px solid var(--border);
-      border-radius:6px;
-      background: var(--panel);
-    }
-    .gridjs-tr:nth-child(even) .gridjs-td{
-      background: #0f1318;
-    }
-    .gridjs-th, .gridjs-td{
-      border-color: var(--border);
-      color: var(--text);
-    }
-    .gridjs-input{
-      background:#0b0f14;
-      border:1px solid var(--border);
-      color:var(--text);
-    }
     .coords-links{
       display:flex;
       gap:.5rem;
@@ -143,9 +91,6 @@
   </style>
 </head>
 <body>
-  <header>
-    <h1>Community adverts – map and table from Google Sheets</h1>
-  </header>
   <div id="error" class="banner" role="alert" aria-live="polite"></div>
   <main class="layout" aria-busy="false">
     <div id="map" aria-label="Map of adverts"></div>
@@ -291,7 +236,7 @@
                 const href = normalizeUrl(cell);
                 return gridjs.html(`<a href="${escapeHtml(href)}" target="_blank" rel="noopener">link</a>`);
               }
-              return gridjs.html(`<span style="color: var(--muted)">${escapeHtml(cell || '')}</span>`);
+              return gridjs.html(`<span>${escapeHtml(cell || '')}</span>`);
             }
           };
         }
@@ -301,7 +246,7 @@
             name: 'coords',
             formatter: (cell) => {
               const c = parseCoords(cell);
-              if (!c) return gridjs.html('<span style="color: var(--muted)">—</span>');
+              if (!c) return gridjs.html('—');
               const { lat, lon } = c;
               const { geo, gmaps } = buildCoordsLinks(lat, lon);
               return gridjs.html(`<span class="coords-links"><a href="${geo}">geo</a><a href="${gmaps}" target="_blank" rel="noopener">maps</a></span>`);
@@ -320,7 +265,7 @@
         sort: true,
         pagination: {
           enabled: true,
-          limit: 12,
+          limit: 100,
         },
         style: {
           table: { 'font-size': '14px' }
