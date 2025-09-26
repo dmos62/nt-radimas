@@ -235,10 +235,23 @@
 
       const markers = [];
       const latlngs = [];
-
+      
+      // Debug: headers and coords column detection
+      const hdrs = Object.keys(data[0] || {});
+      console.log('[debug] headers:', hdrs);
+      const coordsHeaderGuess = hdrs.find(k => /coord/i.test(k));
+      console.log('[debug] coords header guess:', coordsHeaderGuess, 'exact "coords" present?', hdrs.includes('coords'));
+      
       for (const row of data){
-        const c = parseCoords(row.coords);
-        if (!c) continue;
+        const rawCoord = row && row.coords;
+        const c = parseCoords(rawCoord);
+        if (!c) {
+          if (rawCoord) {
+            const looksDecimalComma = /^\s*-?\d{1,3},\d+\s*,\s*-?\d{1,3},\d+\s*$/.test(String(rawCoord));
+            console.warn('[debug] could not parse coords:', rawCoord, 'decimal-comma?', looksDecimalComma, 'coord-like field value:', coordsHeaderGuess ? row[coordsHeaderGuess] : undefined);
+          }
+          continue;
+        }
         const { lat, lon } = c;
         const title = bestTitle(row);
         const url = looksLikeUrl(row.links) ? normalizeUrl(row.links) : '';
@@ -260,6 +273,7 @@
       if (latlngs.length){
         map.fitBounds(latlngs, { padding: [20, 20] });
       } else {
+        console.warn('[debug] No markers plotted; either no "coords" column or all values failed to parse');
         map.setView(fallbackCenter, 7);
         document.getElementById('noMarkers').classList.add('show');
       }
@@ -323,18 +337,40 @@
         throw new Error('Invalid gviz response: missing table/cols/rows');
       }
 
-      // Build headers from label or id (fallback), normalize to lowercase to match existing logic
-      const headers = cols.map((c, idx) => {
+      // Build initial headers from label or id (fallback), normalize to lowercase to match existing logic
+      let headers = cols.map((c, idx) => {
         const base = (c && (c.label || c.id)) != null ? String(c.label || c.id) : '';
-        const h = base.trim();
+        const h = (base || '').trim();
         return (h ? h : 'col' + idx).toLowerCase();
       });
 
+      // If headers look generic (e.g., a,b,c or col0,col1,...) and the first data row
+      // looks like it contains human headers (e.g., "adder","links","notes","coords"),
+      // promote the first row to actual headers and drop it from data.
+      const firstCells = (rows[0] && Array.isArray(rows[0].c)) ? rows[0].c : [];
+      const firstValues = firstCells.map(cell => {
+        const v = cell && (cell.f != null ? cell.f : cell.v);
+        return v == null ? '' : String(v).trim();
+      });
+
+      const genericHeaders = headers.every(h => /^[a-z]$|^col\d+$/i.test(h));
+      const hasHeaderKeywords = firstValues.some(v =>
+        /^(coords?|links?|adder|notes?|title|name|advert|heading)$/i.test(v)
+      );
+      const shouldPromote = genericHeaders && hasHeaderKeywords;
+
+      const effectiveHeaders = (shouldPromote
+        ? firstValues.map((v, idx) => (v ? v : ('col' + idx)).toLowerCase())
+        : headers
+      );
+
+      const dataRows = shouldPromote ? rows.slice(1) : rows;
+
       // Build array of objects; null for empty cells
-      return rows.map(r => {
+      return dataRows.map(r => {
         const obj = {};
         const cells = (r && Array.isArray(r.c)) ? r.c : [];
-        headers.forEach((name, i) => {
+        effectiveHeaders.forEach((name, i) => {
           const cell = cells[i] || null;
           const v = cell && (cell.f != null ? cell.f : cell.v);
           obj[name] = (v == null ? null : v);
@@ -348,6 +384,12 @@
       try{
         const data = parseGvizResponse(input);
         console.log('Parsed rows:', data);
+        console.log('[debug] total rows:', Array.isArray(data) ? data.length : 0);
+        if (Array.isArray(data) && data.length){
+          const hdrs = Object.keys(data[0] || {});
+          console.log('[debug] first row keys:', hdrs);
+          console.log('[debug] sample coords values:', data.slice(0,3).map((r,i)=>({ i, coords: r.coords })));
+        }
         if (!Array.isArray(data) || data.length === 0){
           $notice.classList.add('show');
         }
