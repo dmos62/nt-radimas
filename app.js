@@ -32,6 +32,22 @@
     return v;
   };
 
+  // Date helpers (for "date added" column / popup)
+  const toDate = (value) => {
+    if (value instanceof Date) return value;
+    const t = Date.parse(value);
+    return Number.isFinite(t) ? new Date(t) : null;
+  };
+
+  const fmtDate = (value) => {
+    const d = toDate(value);
+    if (!d) return String(value ?? '');
+    const y = d.getFullYear();
+    const m = String(d.getMonth() + 1).padStart(2, '0');
+    const day = String(d.getDate()).padStart(2, '0');
+    return `${y}-${m}-${day}`;
+  };
+ 
   const parseCoords = (raw) => {
     if (!raw || typeof raw !== 'string') return null;
     const s = raw.trim().replace(/[()\[\]]/g,'');
@@ -82,7 +98,7 @@
     console.log('[debug] coords header guess:', coordsHeaderGuess, 'exact "coords" present?', hdrs.includes('coords'));
 
     for (const row of data){
-      const rawCoord = row && row.coords;
+      const rawCoord = row && (row.coords ?? (coordsHeaderGuess ? row[coordsHeaderGuess] : undefined));
       const c = parseCoords(rawCoord);
       if (!c) {
         if (rawCoord) {
@@ -97,13 +113,28 @@
       const { geo, gmaps } = buildCoordsLinks(lat, lon);
 
       const popupParts = [];
-      popupParts.push(`<strong>${escapeHtml(title)}</strong>`);
-      if (url){
-        popupParts.push(`<div><a href="${escapeHtml(url)}" target="_blank" rel="noopener">Open advert</a></div>`);
+      // Title
+      popupParts.push(`<div class="popup-title">${escapeHtml(title)}</div>`);
+      // Meta (date added, adder)
+      const dateRaw = (row && (row['date added'] ?? row['date'] ?? row['added'])) ?? null;
+      const metaBits = [];
+      if (dateRaw) {
+        metaBits.push(`Added: <time>${escapeHtml(fmtDate(dateRaw))}</time>`);
       }
-      popupParts.push(`<div class="coords-links"><a href="${geo}">geo link</a><a href="${gmaps}" target="_blank" rel="noopener">Google Maps</a></div>`);
-
-      const m = L.marker([lat, lon]).bindPopup(popupParts.join(''));
+      if (row && row.adder) {
+        metaBits.push(`by ${escapeHtml(String(row.adder))}`);
+      }
+      if (metaBits.length) {
+        popupParts.push(`<div class="popup-meta">${metaBits.join(' ')}</div>`);
+      }
+      // Links (stacked vertically)
+      if (url){
+        popupParts.push(`<div class="popup-links"><a href="${escapeHtml(url)}" target="_blank" rel="noopener">Open advert</a></div>`);
+      }
+      popupParts.push(`<div class="popup-links"><a href="${geo}">Open as geo</a><a href="${gmaps}" target="_blank" rel="noopener">Open in Google Maps</a></div>`);
+ 
+      const popupHtml = `<div class="popup-stack">${popupParts.join('')}</div>`;
+      const m = L.marker([lat, lon]).bindPopup(popupHtml);
       m.addTo(map);
       latlngs.push([lat, lon]);
     }
@@ -147,6 +178,17 @@
             const { lat, lon } = c;
             const { geo, gmaps } = buildCoordsLinks(lat, lon);
             return gridjs.html(`<span class="coords-links"><a href="${geo}">geo</a><a href="${gmaps}" target="_blank" rel="noopener">maps</a></span>`);
+          }
+        };
+      }
+      // Format the new "date added" column nicely
+      if (/^date\s*added$/i.test(k)){
+        return {
+          id: k,
+          name: 'date added',
+          formatter: (cell) => {
+            const text = fmtDate(cell);
+            return gridjs.html(`<time>${escapeHtml(text)}</time>`);
           }
         };
       }
