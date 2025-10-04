@@ -22,12 +22,12 @@
   };
 
   const looksLikeUrl = (value) =>
-    typeof value === 'string' && /^(https?:\/\/|www\.)/i.test(value.trim());
+    typeof value === 'string' && /^(https?:\/\/|www\.|geo:)/i.test(value.trim());
 
   const normalizeUrl = (value) => {
     if (!value || typeof value !== 'string') return '';
     const v = value.trim();
-    if (/^https?:\/\//i.test(v)) return v;
+    if (/^https?:\/\//i.test(v) || /^geo:/i.test(v)) return v;
     if (/^www\./i.test(v)) return 'https://' + v;
     return v;
   };
