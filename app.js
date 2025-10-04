@@ -13,11 +13,11 @@
   };
 
   const escapeHtml = (str) => {
-    return String(str)
+    return String(str ?? '')
       .replace(/&/g, '&amp;')
       .replace(/</g, '&lt;')
       .replace(/>/g, '&gt;')
-      .replace(/"/g, '"')
+      .replace(/"/g, '&quot;')
       .replace(/'/g, '&#39;');
   };
 
@@ -32,7 +32,7 @@
     return v;
   };
 
-  // Date helpers (for "date added" column / popup)
+  // Date helpers
   const toDate = (value) => {
     if (value instanceof Date) return value;
     const t = Date.parse(value);
@@ -47,10 +47,10 @@
     const day = String(d.getDate()).padStart(2, '0');
     return `${y}-${m}-${day}`;
   };
- 
+
   const parseCoords = (raw) => {
     if (!raw || typeof raw !== 'string') return null;
-    const s = raw.trim().replace(/[()\[\]]/g,'');
+    const s = raw.trim().replace(/[()\[\]]/g, '');
     const parts = s.split(',').map(p => p.trim()).filter(Boolean);
     if (parts.length !== 2) return null;
     const lat = parseFloat(parts[0]);
@@ -60,80 +60,70 @@
     return { lat, lon };
   };
 
-  const bestTitle = (row) => {
-    const keys = Object.keys(row);
-    const candidates = ['title','name','ad','advert','heading'];
-    for (const k of candidates){
-      if (keys.includes(k) && row[k]) return String(row[k]);
-    }
-    if (row.adder) return String(row.adder);
-    if (row.notes) return String(row.notes);
-    if (row.links) return String(row.links);
-    return 'Advert';
-  };
-
-  const buildCoordsLinks = (lat, lon) => {
-    const geo = `geo:${lat},${lon}`;
-    const gmaps = `https://www.google.com/maps/search/?api=1&query=${lat},${lon}`;
-    return { geo, gmaps };
-  };
-
   // Map setup
   function createMap() {
     const map = L.map('map');
     L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
       maxZoom: 19,
-      attribution: '&copy; <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a> contributors'
+      attribution: '© <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a> contributors'
     }).addTo(map);
     return map;
   }
 
   function addMarkers(map, data) {
     const latlngs = [];
+    if (!data || data.length === 0) return latlngs;
 
-    // Debug: headers and coords column detection
-    const hdrs = Object.keys(data[0] || {});
-    console.log('[debug] headers:', hdrs);
-    const coordsHeaderGuess = hdrs.find(k => /coord/i.test(k));
-    console.log('[debug] coords header guess:', coordsHeaderGuess, 'exact "coords" present?', hdrs.includes('coords'));
+    const allKeys = Object.keys(data[0]); // Use keys from first row for consistent order
+    const coordsHeaderGuess = allKeys.find(k => /coord/i.test(k));
 
-    for (const row of data){
+    for (const row of data) {
       const rawCoord = row && (row.coords ?? (coordsHeaderGuess ? row[coordsHeaderGuess] : undefined));
       const c = parseCoords(rawCoord);
       if (!c) {
         if (rawCoord) {
-          const looksDecimalComma = /^\s*-?\d{1,3},\d+\s*,\s*-?\d{1,3},\d+\s*$/.test(String(rawCoord));
-          console.warn('[debug] could not parse coords:', rawCoord, 'decimal-comma?', looksDecimalComma, 'coord-like field value:', coordsHeaderGuess ? row[coordsHeaderGuess] : undefined);
+          console.warn('[debug] could not parse coords:', rawCoord);
         }
         continue;
       }
       const { lat, lon } = c;
-      const title = bestTitle(row);
-      const url = looksLikeUrl(row.links) ? normalizeUrl(row.links) : '';
-      const { geo, gmaps } = buildCoordsLinks(lat, lon);
 
       const popupParts = [];
-      // Title
-      popupParts.push(`<div class="popup-title">${escapeHtml(title)}</div>`);
-      // Meta (date added, adder)
-      const dateRaw = (row && (row['date added'] ?? row['date'] ?? row['added'])) ?? null;
-      const metaBits = [];
-      if (dateRaw) {
-        metaBits.push(`Added: <time>${escapeHtml(fmtDate(dateRaw))}</time>`);
+
+      // Main Title from 'advert link'
+      const advertUrl = normalizeUrl(row['advert link']);
+      if (advertUrl) {
+        popupParts.push(`<div class="popup-title"><a href="${escapeHtml(advertUrl)}" target="_blank" rel="noopener">View Advert</a></div>`);
       }
-      if (row && row.adder) {
-        metaBits.push(`by ${escapeHtml(String(row.adder))}`);
+
+      // Display all other row data in a list
+      const detailsHtml = allKeys
+        .map(key => {
+          const value = row[key];
+          if (!value || key === 'advert link') return ''; // Skip empty values and the main link
+
+          const keyHtml = `<strong>${escapeHtml(key)}:</strong>`;
+          let valueHtml;
+
+          if (looksLikeUrl(value)) {
+            const url = normalizeUrl(String(value));
+            let linkText = 'Open'; // Default link text
+            if (key.includes('google')) linkText = 'Maps';
+            else if (key.includes('regia')) linkText = 'Regia';
+            else if (key.includes('geo')) linkText = 'Geo';
+            valueHtml = `<a href="${escapeHtml(url)}" target="_blank" rel="noopener">${escapeHtml(linkText)}</a>`;
+          } else {
+            valueHtml = escapeHtml(value);
+          }
+          return `<li>${keyHtml} ${valueHtml}</li>`;
+        })
+        .join('');
+
+      if (detailsHtml) {
+        popupParts.push(`<ul class="popup-details">${detailsHtml}</ul>`);
       }
-      if (metaBits.length) {
-        popupParts.push(`<div class="popup-meta">${metaBits.join(' ')}</div>`);
-      }
-      // Links (stacked vertically)
-      if (url){
-        popupParts.push(`<div class="popup-links"><a href="${escapeHtml(url)}" target="_blank" rel="noopener">Open advert</a></div>`);
-      }
-      popupParts.push(`<div class="popup-links"><a href="${geo}">Open as geo</a><a href="${gmaps}" target="_blank" rel="noopener">Open in Google Maps</a></div>`);
- 
-      const popupHtml = `<div class="popup-stack">${popupParts.join('')}</div>`;
+
+      const popupHtml = `<div class="popup-stack">${popupParts.join('') || 'No details'}</div>`;
       const m = L.marker([lat, lon]).bindPopup(popupHtml);
       m.addTo(map);
       latlngs.push([lat, lon]);
@@ -142,8 +132,9 @@
     return latlngs;
   }
 
+
   function fitMapToLatLngs(map, latlngs) {
-    if (latlngs.length){
+    if (latlngs.length) {
       map.fitBounds(latlngs, { padding: [20, 20] });
     } else {
       console.warn('[debug] No markers plotted; either no "coords" column or all values failed to parse');
@@ -155,52 +146,56 @@
   // Table rendering
   function buildColumns(allKeys) {
     return allKeys.map(k => {
-      if (k === 'links'){
+      const key = String(k).toLowerCase();
+
+      // Formatter for date columns
+      if (key.includes('date')) {
         return {
           id: k,
-          name: 'links',
-          formatter: (cell) => {
-            if (looksLikeUrl(cell)){
-              const href = normalizeUrl(cell);
-              return gridjs.html(`<a href="${escapeHtml(href)}" target="_blank" rel="noopener">link</a>`);
-            }
-            return gridjs.html(`<span>${escapeHtml(cell || '')}</span>`);
-          }
-        };
-      }
-      if (k === 'coords'){
-        return {
-          id: k,
-          name: 'coords',
-          formatter: (cell) => {
-            const c = parseCoords(cell);
-            if (!c) return gridjs.html('—');
-            const { lat, lon } = c;
-            const { geo, gmaps } = buildCoordsLinks(lat, lon);
-            return gridjs.html(`<span class="coords-links"><a href="${geo}">geo</a><a href="${gmaps}" target="_blank" rel="noopener">maps</a></span>`);
-          }
-        };
-      }
-      // Format the new "date added" column nicely
-      if (/^date\s*added$/i.test(k)){
-        return {
-          id: k,
-          name: 'date added',
+          name: k,
           formatter: (cell) => {
             const text = fmtDate(cell);
             return gridjs.html(`<time>${escapeHtml(text)}</time>`);
           }
         };
       }
-      return { id: k, name: k };
+
+      // Formatter for link columns
+      if (key.endsWith(' link') || key.endsWith('link')) {
+        return {
+          id: k,
+          name: k,
+          formatter: (cell) => {
+            if (looksLikeUrl(cell)) {
+              const href = normalizeUrl(String(cell));
+              let text = 'Link'; // Default text
+              if (key.includes('advert')) text = 'Advert';
+              else if (key.includes('google')) text = 'Maps';
+              else if (key.includes('regia')) text = 'Regia';
+              else if (key.includes('geo')) text = 'Geo';
+              return gridjs.html(`<a href="${escapeHtml(href)}" target="_blank" rel="noopener">${text}</a>`);
+            }
+            return escapeHtml(cell);
+          }
+        };
+      }
+
+      // Default formatter for all other columns (escapes content)
+      return {
+        id: k,
+        name: k,
+        formatter: (cell) => escapeHtml(cell)
+      };
     });
   }
+
 
   function buildRows(data, allKeys) {
     return data.map(obj => allKeys.map(k => obj[k] ?? ''));
   }
 
   function renderTable(data) {
+    if (!data || data.length === 0) return;
     const allKeys = Object.keys(data[0] || {});
     const columns = buildColumns(allKeys);
     const rows = buildRows(data, allKeys);
@@ -220,7 +215,7 @@
     }).render(tableRoot);
   }
 
-  function initMapAndTable(data){
+  function initMapAndTable(data) {
     const map = createMap();
     const latlngs = addMarkers(map, data);
     fitMapToLatLngs(map, latlngs);
@@ -228,7 +223,7 @@
   }
 
   // Google Visualization (gviz) parsing helpers
-  function extractHeaders(cols){
+  function extractHeaders(cols) {
     return (Array.isArray(cols) ? cols : []).map((c, idx) => {
       const base = (c && (c.label || c.id)) != null ? String(c.label || c.id) : '';
       const h = (base || '').trim();
@@ -236,7 +231,7 @@
     });
   }
 
-  function firstRowValues(rows){
+  function firstRowValues(rows) {
     const firstCells = (rows && rows[0] && Array.isArray(rows[0].c)) ? rows[0].c : [];
     return firstCells.map(cell => {
       const v = cell && (cell.f != null ? cell.f : cell.v);
@@ -244,15 +239,15 @@
     });
   }
 
-  function shouldPromoteHeaders(headers, firstValues){
+  function shouldPromoteHeaders(headers, firstValues) {
     const genericHeaders = headers.every(h => /^[a-z]$|^col\d+$/i.test(h));
     const hasHeaderKeywords = firstValues.some(v =>
-      /^(coords?|links?|adder|notes?|title|name|advert|heading)$/i.test(v)
+      /^(coords?|links?|adder|notes?|title|name|advert|heading|date)/i.test(v)
     );
     return genericHeaders && hasHeaderKeywords;
   }
 
-  function rowsToObjects(headers, rows){
+  function rowsToObjects(headers, rows) {
     return (rows || []).map(r => {
       const obj = {};
       const cells = (r && Array.isArray(r.c)) ? r.c : [];
@@ -265,7 +260,7 @@
     });
   }
 
-  function parseGvizResponse(response){
+  function parseGvizResponse(response) {
     const table = response && response.table;
     const cols = table && Array.isArray(table.cols) ? table.cols : null;
     const rows = table && Array.isArray(table.rows) ? table.rows : null;
@@ -278,7 +273,7 @@
 
     const promote = shouldPromoteHeaders(headers, firstValues);
     const effectiveHeaders = promote
-      ? firstValues.map((v, idx) => (v ? v : ('col' + idx)).toLowerCase())
+      ? firstValues.map((v, idx) => (v ? v.toLowerCase() : ('col' + idx)))
       : headers;
     const dataRows = promote ? rows.slice(1) : rows;
 
@@ -286,22 +281,20 @@
   }
 
   // Expose global routing for the gviz JSONP loader and a public callback
-  window.handleData = function(input){
-    try{
+  window.handleData = function(input) {
+    try {
       const data = parseGvizResponse(input);
       console.log('Parsed rows:', data);
-      console.log('[debug] total rows:', Array.isArray(data) ? data.length : 0);
-      if (Array.isArray(data) && data.length){
+      if (Array.isArray(data) && data.length) {
         const hdrs = Object.keys(data[0] || {});
         console.log('[debug] first row keys:', hdrs);
-        console.log('[debug] sample coords values:', data.slice(0,3).map((r,i)=>({ i, coords: r.coords })));
       }
-      if (!Array.isArray(data) || data.length === 0){
+      if (!Array.isArray(data) || data.length === 0) {
         $notice.addClass('show');
       }
       initMapAndTable(Array.isArray(data) ? data : []);
-    }catch(err){
-      console.warn('Failed to parse gviz response', err);
+    } catch (err) {
+      console.error('Failed to parse gviz response', err);
       showError(err.message || String(err));
     } finally {
       $('main').attr('aria-busy', 'false');
@@ -312,7 +305,7 @@
   window.google = window.google || {};
   window.google.visualization = window.google.visualization || {};
   window.google.visualization.Query = window.google.visualization.Query || {};
-  window.google.visualization.Query.setResponse = function(input){
+  window.google.visualization.Query.setResponse = function(input) {
     try {
       console.log("google.visualization.Query.setResponse invoked");
     } catch (e) {}
