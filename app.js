@@ -7,6 +7,23 @@
   const $notice = $('#noMarkers');
   const tableRoot = $('#table')[0];
 
+  function colorForDate(dateValue) {
+    const d = toDate(dateValue);
+    if (!d) return 'gray';
+
+    const today = new Date();
+    const diffMs = today - d;
+    const diffDays = diffMs / (1000 * 60 * 60 * 24);
+
+    if (diffDays <= 3) return '#00ff00'; // bright green (very fresh)
+    if (diffDays <= 7) return '#66ff33'; // lime green
+    if (diffDays <= 14) return '#ffff00'; // yellow
+    if (diffDays <= 30) return '#ff9900'; // orange
+    if (diffDays <= 90) return '#ff3300'; // red
+    return '#990000';                     // dark red (very old)
+  }
+
+
   // UI helpers
   const showError = (msg) => {
     $error.text(`Data load error: ${msg}`).addClass('show');
@@ -124,8 +141,22 @@
       }
 
       const popupHtml = `<div class="popup-stack">${popupParts.join('') || 'No details'}</div>`;
-      const m = L.marker([lat, lon]).bindPopup(popupHtml);
+
+      // Determine marker color based on "date added"
+      const dateValue = row['date added'] ?? row['dateadded'] ?? row['date_added'];
+      const markerColor = colorForDate(dateValue);
+
+      // Circle marker with color
+      const m = L.circleMarker([lat, lon], {
+        radius: 8,
+        color: markerColor,
+        fillColor: markerColor,
+        fillOpacity: 0.8,
+        weight: 2
+      }).bindPopup(popupHtml);
+
       m.addTo(map);
+
       latlngs.push([lat, lon]);
     }
 
@@ -281,7 +312,7 @@
   }
 
   // Expose global routing for the gviz JSONP loader and a public callback
-  window.handleData = function(input) {
+  window.handleData = function (input) {
     try {
       const data = parseGvizResponse(input);
       console.log('Parsed rows:', data);
@@ -305,10 +336,10 @@
   window.google = window.google || {};
   window.google.visualization = window.google.visualization || {};
   window.google.visualization.Query = window.google.visualization.Query || {};
-  window.google.visualization.Query.setResponse = function(input) {
+  window.google.visualization.Query.setResponse = function (input) {
     try {
       console.log("google.visualization.Query.setResponse invoked");
-    } catch (e) {}
+    } catch (e) { }
     window.handleData(input);
   };
 })();
